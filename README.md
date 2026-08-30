@@ -14,6 +14,7 @@ import into CARLA or RoadRunner.
 | 4 | `04_validate_elevation.py` | Static grade/junction analysis + optional SUMO dynamic simulation |
 | 5 | `05_patch_road_markings.py` | Apply US road marking standards to the `.xodr` (yellow center, white edge/broken) |
 | 6 | `06_validate_xodr_consistency.py` | Verify that `.xodr` elevation splines match `net.xml` lane shape Z values |
+| 7 | `07_align_carriageway_plane.py` | Align overlapping adjacent surfaces (slice + smooth), add roll, and repair known junction-mesh defects |
 
 ## Quick start
 
@@ -37,10 +38,12 @@ To run only specific steps:
 
 ```bash
 python run_pipeline.py --steps 1 2        # download + assign only
-python run_pipeline.py --steps 3 4 5 6   # resume from smoothing
+python run_pipeline.py --steps 3 4 5 6 7 # resume from smoothing
 python run_pipeline.py --skip-validate   # skip SUMO simulation (step 4)
 python run_pipeline.py --skip-markings   # skip road markings (step 5)
 python run_pipeline.py --skip-xodr-check # skip xodr consistency (step 6)
+python run_pipeline.py --skip-plane      # skip opposite-carriageway roll (step 7)
+python 07_align_carriageway_plane.py     # run step 7 alone on the current .xodr
 ```
 
 ## Directory layout
@@ -55,6 +58,7 @@ elevation_pipeline/
 ├── 04_validate_elevation.py
 ├── 05_patch_road_markings.py
 ├── 06_validate_xodr_consistency.py
+├── 07_align_carriageway_plane.py
 ├── environment.yml
 ├── .gitignore
 ├── README.md
@@ -79,6 +83,8 @@ All parameters are in `config.py`. Key settings:
 | `LIDAR_MAX_DIST_M` | `50.0` | Max distance to accept a LiDAR nearest-neighbour match |
 | `PATCH_ROAD_MARKINGS` | `True` | Run step 5 (road markings) automatically |
 | `ENFORCE_JUNCTION_CONTINUITY` | `True` | Pin edge endpoints to junction Z (required for CARLA) |
+| `ALIGN_CARRIAGEWAY_PLANE` | `True` | Run step 7 (shared plane + superelevation on opposite pairs) |
+| `PLANE_MAX_CROSS_SLOPE` | `0.08` | Max tan(roll) when tilting a pair onto one plane |
 
 ## Using as a submodule
 

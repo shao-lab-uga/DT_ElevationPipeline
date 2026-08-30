@@ -11,6 +11,7 @@ to a flat SUMO network:
   Step 4  Validate                         (04_validate_elevation.py)
   Step 5  Patch road markings              (05_patch_road_markings.py)
   Step 6  Validate xodr consistency        (06_validate_xodr_consistency.py)
+  Step 7  Adjacent-surface Z + roll                       (07_align_carriageway_plane.py)
 
 Quick start
 -----------
@@ -289,6 +290,7 @@ STEPS = {
     4: ("04_validate_elevation",         "Step 4: Validate elevation"),
     5: ("05_patch_road_markings",        "Step 5: Patch road markings"),
     6: ("06_validate_xodr_consistency",  "Step 6: Validate xodr consistency"),
+    7: ("07_align_carriageway_plane",    "Step 7: Align adjacent surfaces + roll"),
 }
 
 
@@ -339,7 +341,7 @@ def main():
         help="Path to the SUMO .net.xml file (skips the file-browser prompt).",
     )
     parser.add_argument(
-        "--steps", nargs="+", type=int, choices=[1, 2, 3, 4, 5, 6],
+        "--steps", nargs="+", type=int, choices=[1, 2, 3, 4, 5, 6, 7],
         metavar="N",
         help="Which steps to run (default: all). Example: --steps 1 2",
     )
@@ -354,6 +356,10 @@ def main():
     parser.add_argument(
         "--skip-xodr-check", action="store_true",
         help="Skip step 6 (xodr consistency check). Skipped automatically when no .xodr exists.",
+    )
+    parser.add_argument(
+        "--skip-plane", action="store_true",
+        help="Skip step 7 (roll / superelevation on regular roads).",
     )
     parser.add_argument(
         "--run-tests", action="store_true",
@@ -373,13 +379,18 @@ def main():
     cfg = load_config(net_file)
 
     # --- Determine which steps to run ---
-    steps_to_run = args.steps if args.steps else [1, 2, 3, 4, 5, 6]
+    steps_to_run = args.steps if args.steps else [1, 2, 3, 4, 5, 6, 7]
     if args.skip_validate and 4 in steps_to_run:
         steps_to_run = [s for s in steps_to_run if s != 4]
     if (args.skip_markings or not cfg.PATCH_ROAD_MARKINGS) and 5 in steps_to_run:
         steps_to_run = [s for s in steps_to_run if s != 5]
     if args.skip_xodr_check and 6 in steps_to_run:
         steps_to_run = [s for s in steps_to_run if s != 6]
+    if args.skip_plane and 7 in steps_to_run:
+        steps_to_run = [s for s in steps_to_run if s != 7]
+    elif (not cfg.ALIGN_CARRIAGEWAY_PLANE and not getattr(cfg, "ALIGN_ADJACENT_Z", False)
+          ) and 7 in steps_to_run:
+        steps_to_run = [s for s in steps_to_run if s != 7]
 
     # --- Ask about re-downloading LiDAR if tiles already exist ---
     if 1 in steps_to_run:
@@ -399,9 +410,25 @@ def main():
     print(f"Road markings: {'enabled' if cfg.PATCH_ROAD_MARKINGS else 'disabled'}")
     print(f"Running steps: {steps_to_run}")
 
+    def _run_tests():
+        print("\nRunning artifact test suite...")
+        test_script = Path(__file__).parent / "tests" / "test_elevation_artifacts.py"
+        test_cmd = [sys.executable, str(test_script)]
+        if args.no_sim:
+            test_cmd.append("--no-sim")
+        result = subprocess.run(test_cmd)
+        if result.returncode != 0:
+            print("  Tests FAILED — see report above.")
+            sys.exit(result.returncode)
+
     # --- Run all steps uniformly ---
+    # Step 7 rewrites xodr Z / roll and will fail T2 (xodr vs net.xml).
+    # When --run-tests is set, run the suite after step 6 and before step 7.
     failed_at = None
+    test_before_7 = args.run_tests and 7 in steps_to_run
     for step in sorted(steps_to_run):
+        if test_before_7 and step == 7:
+            _run_tests()
         ok = run_step(step)
         if not ok:
             failed_at = step
@@ -421,17 +448,8 @@ def main():
             print(f"  Output OpenDRIVE: {xodr_out}")
     print("=" * 60)
 
-    # --- Optional test suite ---
-    if args.run_tests:
-        print("\nRunning artifact test suite...")
-        test_script = Path(__file__).parent / "tests" / "test_elevation_artifacts.py"
-        test_cmd = [sys.executable, str(test_script)]
-        if args.no_sim:
-            test_cmd.append("--no-sim")
-        result = subprocess.run(test_cmd)
-        if result.returncode != 0:
-            print("  Tests FAILED — see report above.")
-            sys.exit(result.returncode)
+    if args.run_tests and not test_before_7:
+        _run_tests()
 
 
 if __name__ == "__main__":
